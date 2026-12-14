@@ -14,6 +14,14 @@ return [
     'url' => env('TREBLLE_API_URL', 'https://ingress.treblle.com'),
 
     /*
+     * Verify the TLS certificate of the Treblle ingress endpoint.
+     * Keep this enabled. Only disable it for on-prem deployments where the
+     * ingress is reached over a private network with a certificate that
+     * cannot be verified (e.g. self-signed inside a VPC).
+     */
+    'verify_ssl' => env('TREBLLE_VERIFY_SSL', true),
+
+    /*
      * Your Treblle SDK Token. You can get started for FREE by visiting https://treblle.com/
      * In v5: Previously called 'api_key'
      */

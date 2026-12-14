@@ -50,6 +50,14 @@ final class SendTreblleData implements ShouldQueue
     ) {
     }
 
+    /**
+     * Send the payload to Treblle.
+     *
+     * Monitoring data is best-effort: this never throws and never marks the job
+     * as failed, so an ingress outage cannot fill the failed_jobs table with
+     * payloads. Transient failures (network errors, 5xx, 429) are retried with
+     * backoff up to $tries attempts when running on a queue, then dropped.
+     */
     public function handle(): void
     {
         try {
@@ -64,7 +72,15 @@ final class SendTreblleData implements ShouldQueue
             if (false === $compressedPayload) {
                 throw new RuntimeException('Failed to gzip compress Treblle payload');
             }
+        } catch (Throwable $throwable) {
+            // Encoding failures are deterministic — retrying cannot help.
+            $this->logFailure($throwable->getMessage());
+            $this->drop();
 
+            return;
+        }
+
+        try {
             $url = $this->getUrl();
 
             if (config('treblle.debug')) {
@@ -72,8 +88,8 @@ final class SendTreblleData implements ShouldQueue
                     'url'              => $url,
                     'api_key'          => $this->payloadData->apiKey,
                     'sdk_token'        => mb_substr($this->payloadData->sdkToken, 0, 10) . '...',
-                    'payload_size'     => mb_strlen($jsonPayload),
-                    'compressed_size'  => mb_strlen($compressedPayload),
+                    'payload_size'     => strlen($jsonPayload),
+                    'compressed_size'  => strlen($compressedPayload),
                     'payload'          => $this->payloadData->toArray(),
                 ]);
             }
@@ -93,21 +109,65 @@ final class SendTreblleData implements ShouldQueue
                 ],
             ]);
 
+            $statusCode = $response->getStatusCode();
+
             if (config('treblle.debug')) {
                 Log::debug('Treblle: Response received', [
-                    'status_code' => $response->getStatusCode(),
+                    'status_code' => $statusCode,
                     'body'        => (string) $response->getBody(),
                 ]);
             }
         } catch (Throwable $throwable) {
-            if (config('treblle.debug')) {
-                Log::error('Treblle: Failed to send data', [
-                    'error' => $throwable->getMessage(),
-                    'trace' => $throwable->getTraceAsString(),
-                ]);
-            }
+            $this->logFailure($throwable->getMessage());
+            $this->retryOrDrop();
 
-            $this->fail($throwable);
+            return;
+        }
+
+        // The client is configured with http_errors => false, so error statuses
+        // do not throw. Server errors and rate limiting are worth another try;
+        // other 4xx responses (bad credentials, bad payload) are not.
+        if ($statusCode >= 500 || 429 === $statusCode) {
+            $this->logFailure('Treblle ingress responded with HTTP ' . $statusCode);
+            $this->retryOrDrop();
+        }
+    }
+
+    /**
+     * Release the job for another attempt, or drop it once attempts are used up.
+     *
+     * A no-op when handle() is called inline for synchronous transmission,
+     * where there is no underlying queue job.
+     */
+    private function retryOrDrop(): void
+    {
+        if (null === $this->job) {
+            return;
+        }
+
+        if ($this->attempts() < $this->tries) {
+            $this->release($this->backoff);
+
+            return;
+        }
+
+        $this->drop();
+    }
+
+    /**
+     * Remove the job from the queue without recording it as failed.
+     */
+    private function drop(): void
+    {
+        if (null !== $this->job) {
+            $this->delete();
+        }
+    }
+
+    private function logFailure(string $message): void
+    {
+        if (config('treblle.debug')) {
+            Log::error('Treblle: Failed to send data', ['error' => $message]);
         }
     }
 

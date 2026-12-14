@@ -154,6 +154,18 @@ final class TreblleMiddlewareTest extends TestCase
         $this->assertTreblleRequestNotSent();
     }
 
+    public function test_terminate_skips_when_disabled(): void
+    {
+        config(['treblle.enable' => false]);
+
+        (new TreblleMiddleware())->terminate(
+            Request::create('http://localhost/api/test', 'GET'),
+            new Response('{}', 200)
+        );
+
+        $this->assertTreblleRequestNotSent();
+    }
+
     public function test_terminate_skips_when_sdk_token_missing(): void
     {
         config(['treblle.sdk_token' => null]);

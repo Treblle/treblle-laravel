@@ -7,7 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`verify_ssl` config option** (`TREBLLE_VERIFY_SSL`, default `true`) — controls TLS certificate verification for the ingress endpoint
+
+### Fixed
+
+- **`TREBLLE_ENABLE=false` now stops data transmission** — the flag was only checked before the request ran, so payloads were still built and sent afterwards
+- **Masked fields hide non-string and nested values** — numbers under a masked key (e.g. `card_number`, `ccv`) and arrays/objects under a masked key (e.g. `password: {current, new}`) were previously sent unmasked
+- **Queue retries work** — transport errors, 5xx and 429 responses are retried with backoff up to `$tries` attempts; previously the job failed permanently on the first error and HTTP error statuses were treated as success
+- **Undeliverable payloads no longer land in `failed_jobs`** — after the last attempt the job is dropped instead of being recorded as failed with the full payload and SDK token
+
 ### Changed
+
+- **TLS certificate verification is now on by default** — it was previously always disabled. On-prem deployments whose ingress uses a certificate that cannot be verified must set `TREBLLE_VERIFY_SSL=false`, otherwise transmission will fail
+- **Masked numeric values are sent as strings of `*`** instead of the original number
 
 - **Masking is driven only by `masked_fields`** — the `Authorization` and `X-Api-Key` headers are no longer masked by hardcoded rules. `authorization` is now part of the default `masked_fields` list, so default installs keep masking it; remove it from the list to send the header unmasked
 - **`X-Api-Key` is no longer masked by default** — add `'x-api-key'` to `masked_fields` to keep masking it

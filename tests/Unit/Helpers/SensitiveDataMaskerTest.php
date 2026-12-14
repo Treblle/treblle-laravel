@@ -132,6 +132,35 @@ final class SensitiveDataMaskerTest extends TestCase
         $this->assertSame(1.5, $result['ratio']);
     }
 
+    public function test_masks_numeric_values_of_sensitive_keys(): void
+    {
+        $result = $this->masker->mask(['password' => 12345678, 'secret' => 1.5, 'count' => 42]);
+
+        $this->assertSame('********', $result['password']);
+        $this->assertSame('***', $result['secret']);
+        $this->assertSame(42, $result['count']);
+    }
+
+    public function test_masks_everything_nested_under_a_sensitive_key(): void
+    {
+        $result = $this->masker->mask([
+            'password' => ['current' => 'hunter2', 'history' => ['old1', 4321]],
+            'secret' => ['s1', 's2'],
+        ]);
+
+        $this->assertSame('*******', $result['password']['current']);
+        $this->assertSame(['****', '****'], $result['password']['history']);
+        $this->assertSame(['**', '**'], $result['secret']);
+    }
+
+    public function test_leaves_booleans_and_null_under_sensitive_keys(): void
+    {
+        $result = $this->masker->mask(['password' => null, 'secret' => true]);
+
+        $this->assertNull($result['password']);
+        $this->assertTrue($result['secret']);
+    }
+
     public function test_star_produces_correct_length(): void
     {
         $masker = new SensitiveDataMasker();

@@ -275,6 +275,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | TLS Certificate Verification
+    |--------------------------------------------------------------------------
+    | Verify the TLS certificate of the ingress endpoint. Keep this enabled.
+    | Only disable it for on-prem deployments where the ingress is reached over
+    | a private network with a certificate that cannot be verified.
+    |
+    | Env: TREBLLE_VERIFY_SSL
+    | Default: true
+    */
+    'verify_ssl' => env('TREBLLE_VERIFY_SSL', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | SDK Token
     |--------------------------------------------------------------------------
     | Your Treblle SDK Token. Found in your Treblle account settings.
@@ -436,6 +449,7 @@ TREBLLE_ENABLE=true
 TREBLLE_IGNORED_ENV=dev,test,testing
 TREBLLE_DEBUG_MODE=false
 TREBLLE_API_URL=https://ingress.treblle.com
+TREBLLE_VERIFY_SSL=true
 
 # Optional — Queue (recommended for production)
 TREBLLE_QUEUE_ENABLED=false

@@ -101,6 +101,10 @@ final class TreblleMiddleware
      */
     public function terminate(Request $request, JsonResponse|Response|SymfonyResponse $response): void
     {
+        if (! (bool) config('treblle.enable', true)) {
+            return;
+        }
+
         if ($this->isIgnoredEnvironment()) {
             return;
         }

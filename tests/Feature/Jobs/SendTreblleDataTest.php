@@ -4,11 +4,18 @@ declare(strict_types=1);
 
 namespace Treblle\Laravel\Tests\Feature\Jobs;
 
+use Mockery;
+use GuzzleHttp\Client;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Handler\MockHandler;
 use Treblle\Laravel\Tests\TestCase;
 use Treblle\Laravel\Jobs\SendTreblleData;
+use GuzzleHttp\Exception\ConnectException;
 use Treblle\Laravel\DataTransferObject\Os;
 use Treblle\Laravel\DataTransferObject\Data;
+use GuzzleHttp\Psr7\Request as GuzzleRequest;
 use Treblle\Laravel\DataTransferObject\Server;
+use Illuminate\Contracts\Queue\Job as QueueJob;
 use Treblle\Laravel\DataTransferObject\Language;
 use Treblle\Laravel\DataTransferObject\TrebllePayloadData;
 use Treblle\Laravel\DataTransferObject\Request as TreblleRequest;
@@ -108,6 +115,86 @@ final class SendTreblleDataTest extends TestCase
         (new SendTreblleData($this->payload))->handle();
 
         $this->assertTrue(true);
+    }
+
+    public function test_queued_job_is_released_for_retry_on_server_error(): void
+    {
+        $this->mockTreblleHttpClient(503);
+
+        $queueJob = Mockery::mock(QueueJob::class);
+        $queueJob->shouldReceive('attempts')->andReturn(1);
+        $queueJob->shouldReceive('release')->once()->with(5);
+        $queueJob->shouldNotReceive('fail');
+        $queueJob->shouldNotReceive('delete');
+
+        (new SendTreblleData($this->payload))->setJob($queueJob)->handle();
+    }
+
+    public function test_queued_job_is_released_for_retry_on_rate_limit(): void
+    {
+        $this->mockTreblleHttpClient(429);
+
+        $queueJob = Mockery::mock(QueueJob::class);
+        $queueJob->shouldReceive('attempts')->andReturn(2);
+        $queueJob->shouldReceive('release')->once()->with(5);
+        $queueJob->shouldNotReceive('fail');
+
+        (new SendTreblleData($this->payload))->setJob($queueJob)->handle();
+    }
+
+    public function test_queued_job_is_dropped_without_failing_after_last_attempt(): void
+    {
+        $this->mockTreblleHttpClient(503);
+
+        $queueJob = Mockery::mock(QueueJob::class);
+        $queueJob->shouldReceive('attempts')->andReturn(3);
+        $queueJob->shouldReceive('delete')->once();
+        $queueJob->shouldNotReceive('fail');
+        $queueJob->shouldNotReceive('release');
+
+        (new SendTreblleData($this->payload))->setJob($queueJob)->handle();
+    }
+
+    public function test_queued_job_is_released_for_retry_on_transport_error(): void
+    {
+        $this->app->instance('treblle.http_client', new Client([
+            'handler' => HandlerStack::create(new MockHandler([
+                new ConnectException('Connection refused', new GuzzleRequest('POST', 'https://ingress.treblle.com')),
+            ])),
+        ]));
+
+        $queueJob = Mockery::mock(QueueJob::class);
+        $queueJob->shouldReceive('attempts')->andReturn(1);
+        $queueJob->shouldReceive('release')->once()->with(5);
+        $queueJob->shouldNotReceive('fail');
+
+        (new SendTreblleData($this->payload))->setJob($queueJob)->handle();
+    }
+
+    public function test_queued_job_is_not_retried_on_client_error(): void
+    {
+        $this->mockTreblleHttpClient(401);
+
+        $queueJob = Mockery::mock(QueueJob::class);
+        $queueJob->shouldNotReceive('release');
+        $queueJob->shouldNotReceive('fail');
+
+        (new SendTreblleData($this->payload))->setJob($queueJob)->handle();
+    }
+
+    public function test_http_client_verifies_tls_by_default(): void
+    {
+        $this->app->forgetInstance('treblle.http_client');
+
+        $this->assertTrue($this->app->make('treblle.http_client')->getConfig('verify'));
+    }
+
+    public function test_http_client_tls_verification_can_be_disabled(): void
+    {
+        config(['treblle.verify_ssl' => false]);
+        $this->app->forgetInstance('treblle.http_client');
+
+        $this->assertFalse($this->app->make('treblle.http_client')->getConfig('verify'));
     }
 
     public function test_job_has_correct_timeout(): void

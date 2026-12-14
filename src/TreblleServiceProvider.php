@@ -39,7 +39,7 @@ final class TreblleServiceProvider extends ServiceProvider
     /**
      * The current version of the Treblle Laravel SDK.
      */
-    public const SDK_VERSION = 6.1;
+    public const SDK_VERSION = 6.2;
 
     /**
      * Bootstrap any application services.
@@ -172,7 +172,7 @@ final class TreblleServiceProvider extends ServiceProvider
         $this->app->singleton('treblle.http_client', fn () => new Client([
             'timeout'         => 3.0,
             'connect_timeout' => 3.0,
-            'verify'          => false,
+            'verify'          => (bool) config('treblle.verify_ssl', true),
             'http_errors'     => false,
             'headers'         => ['Accept-Encoding' => 'gzip'],
         ]));

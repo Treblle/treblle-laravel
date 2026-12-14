@@ -8,8 +8,10 @@ namespace Treblle\Laravel\Helpers;
  * Masks sensitive data in request/response payloads.
  *
  * Only keys listed in the configured fields are masked (case-insensitive), in
- * bodies, query strings and headers alike. Also handles base64 image detection
- * and recursive masking of nested arrays.
+ * bodies, query strings and headers alike. A masked key hides its whole value:
+ * strings and numbers are starred, and when the value is an array every scalar
+ * nested beneath it is starred too. Also handles base64 image detection and
+ * recursive masking of nested arrays.
  */
 final class SensitiveDataMasker
 {
@@ -44,9 +46,15 @@ final class SensitiveDataMasker
         $collector = [];
 
         foreach ($data as $key => $value) {
+            if (isset($this->lowerFields[mb_strtolower((string) $key)])) {
+                $collector[$key] = $this->maskValue((string) $key, $value);
+
+                continue;
+            }
+
             $collector[$key] = match (true) {
                 is_array($value) => $this->mask($value),
-                is_string($value) => $this->handleString($key, $value),
+                is_string($value) => $this->handleString($value),
                 default => $value,
             };
         }
@@ -59,20 +67,41 @@ final class SensitiveDataMasker
         return str_repeat('*', mb_strlen($string));
     }
 
-    private function handleString(bool|float|int|string $key, string $value): string
+    /**
+     * Masks the value of a sensitive key, whatever its type.
+     *
+     * Strings and numbers are starred. Arrays are masked all the way down, so
+     * `password: {current: ..., new: ...}` or `secret: [...]` cannot leak
+     * through child keys that are not themselves listed. Booleans and null
+     * carry no secret and are left as they are.
+     */
+    private function maskValue(string $key, mixed $value): mixed
     {
-        if (! is_string($key)) {
-            $key = (string) $key;
+        if (is_array($value)) {
+            $masked = [];
+
+            foreach ($value as $childKey => $childValue) {
+                $masked[$childKey] = $this->maskValue($key, $childValue);
+            }
+
+            return $masked;
         }
 
-        $lowerKey = mb_strtolower($key);
-
-        if (isset($this->lowerFields[$lowerKey])) {
-            return 'authorization' === $lowerKey
+        if (is_string($value)) {
+            return 'authorization' === mb_strtolower($key)
                 ? $this->maskAuthorization($value)
                 : $this->star($value);
         }
 
+        if (is_int($value) || is_float($value)) {
+            return $this->star((string) $value);
+        }
+
+        return $value;
+    }
+
+    private function handleString(string $value): string
+    {
         if ($this->isBase64Image($value)) {
             return 'base64 encoded images are too big to process';
         }
